@@ -52,3 +52,48 @@ private struct SubtitleRule: Rule {
     let input: Int
     var body: Subtitle { DateRangeRule(input: input) { range in .subtitle(label: range) } }
 }
+
+// GUIDE: "Migrating from 2.x", with an ocean-sized type.
+private struct LocatorImageStateRule: Rule { let input: String?; var body: String { input ?? "" } }
+private struct DetailsTagRule: Rule { let input: String; var body: Tag { Tag(name: input) } }
+private struct Details { let id = "1"; let logo: String? = nil; let name = "n"; let tags = ["a"]; let coaches = ["c"] }
+
+@Mapper
+private struct LocatorDetailsData {
+    let id: String
+    let imageUrl: String
+    let primaryText: String
+    let secondaryText: String?
+    let distanceInMeters: Double?
+    let detailTags: [Tag]
+    let description: String?
+    let detailsMode: Int
+    let detailsListedItems: [Tag]
+    let contact: String?
+    let primaryButton: String?
+    var secondaryButton: String = ""
+    var favoriteState: FavoriteState = .loading
+}
+
+private func migrated(details: Details) -> LocatorDetailsData {
+    LocatorDetailsData(
+        id: { details.id },
+        imageUrl: { LocatorImageStateRule(input: details.logo) },
+        primaryText: { details.name },
+        secondaryText: { nil },
+        distanceInMeters: { 12 },
+        detailTags: { details.tags.map(DetailsTagRule.init(input:)) },
+        description: { LocatorImageStateRule(input: details.logo) },
+        detailsMode: { 0 },
+        detailsListedItems: { [DetailsTagRule(input: "x"), DetailsTagRule(input: "y")] },
+        contact: { details.logo.map(LocatorImageStateRule.init(input:)) },
+        primaryButton: {
+            if details.coaches.isEmpty {
+                nil
+            } else {
+                LocatorImageStateRule(input: details.name)
+            }
+        },
+        favoriteState: { .loading }
+    )
+}

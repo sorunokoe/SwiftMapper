@@ -81,6 +81,13 @@ Outside a `body` or field closure, call `.execute()`.
 More in [docs/GUIDE.md](docs/GUIDE.md): what the macro generates, every
 diagnostic, and migrating from 2.x.
 
+## Non-goals
+
+- No runtime combinators (`.map`, `.pullback`, …) on rules. Rules compose
+  by calling each other, like views.
+- No validation or error accumulation beyond what the compiler checks.
+- No ambient dependencies: a rule's collaborators are stored properties.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

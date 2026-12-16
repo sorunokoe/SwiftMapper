@@ -84,6 +84,60 @@ final class MapperMacroExpansionTests: XCTestCase {
         )
     }
 
+    func testAttributesOnComputedPropertiesAreFine() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            struct Card {
+                let title: String
+                @ViewBuilder var content: some View { Text(title) }
+            }
+            """,
+            expandedSource: """
+            struct Card {
+                let title: String
+                @ViewBuilder var content: some View { Text(title) }
+
+                init(title: String) {
+                    self.title = title
+                }
+
+                init(
+                    @SwiftMapper.RuleBuilder<String> title: () -> String
+                ) {
+                    self.init(title: title())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testMirrorsInitializerAccessNotTypeAccess() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            public struct Internal {
+                public let value: Int
+                init(value: Int) { self.value = value }
+            }
+            """,
+            expandedSource: """
+            public struct Internal {
+                public let value: Int
+                init(value: Int) { self.value = value }
+
+                init(
+                    @SwiftMapper.RuleBuilder<Int> value: () -> Int
+                ) {
+                    self.init(value: value())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
     func testMirrorsInitializerAccessDefaultsAndOwnership() {
         assertMacroExpansion(
             """

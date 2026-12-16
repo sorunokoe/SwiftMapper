@@ -189,7 +189,8 @@ private struct MemberwiseInitializer {
 
         for member in declaration.memberBlock.members {
             guard let variable = member.decl.as(VariableDeclSyntax.self),
-                  !variable.modifiers.contains(where: { [.static, .class].contains($0.name.keyword) })
+                  !variable.modifiers.contains(where: { [.static, .class].contains($0.name.keyword) }),
+                  variable.bindings.contains(where: \.isStored)
             else { continue }
             for attribute in variable.attributes where !nonWrapperAttributes.contains(attribute.attributeName ?? "") {
                 diagnostics.append(Diagnostic(node: attribute, message: MapperMessage.propertyWrapper))

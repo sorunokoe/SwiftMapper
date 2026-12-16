@@ -114,10 +114,10 @@ DateRangeRule(input: status) { range in
 
 ### Performance
 
-Everything on the call path is `@inlinable`, so rules and generated
-initializers specialize into the caller and compile down to the same code
-as hand-written mapping, even across modules. Check it with
-`swift run -c release Bench`.
+A rule plus a generated initializer runs as fast as the same mapping
+written by hand (`swift run -c release Bench`). Everything on the call
+path is `@inlinable`, so this doesn't depend on the optimizer seeing
+across module boundaries.
 
 ## Diagnostics
 
@@ -164,3 +164,4 @@ LocatorDetailsData(
 | `Boxed()(rule)` | `rule.execute()` |
 | a hand-written memberwise `init` | delete it |
 | `T.Builder` | removed |
+| generated init takes the *type's* access | it takes the mirrored *init's* access |
