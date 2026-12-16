@@ -1,69 +1,73 @@
 import Foundation
 import SwiftMapper
 
-// A microbenchmark confirming the `@Mapper`-generated builder initializer
-// stays a genuinely zero-cost runtime abstraction: constructing a value
-// through the generated `Builder` closure should cost the same as calling
-// the type's own hand-written initializer directly. See
-// `docs/BENCHMARKING.md` for how to run this and how to read its output —
-// this file only prints raw timings.
+// Cross-module microbenchmark: rules and a @Mapper type defined here, the
+// library in another module. Run with `swift run -c release Bench`.
+
+struct Raw {
+    let first: String
+    let last: String
+    let score: Int
+}
 
 @Mapper
-struct ProfileHeaderData: Equatable {
-    let id: UUID
-    let profile: String
-    let fullname: String
+struct Card {
+    let title: String
+    let initials: String
+    let badge: Badge?
+}
 
-    init(profile: String, fullname: String) {
-        self.id = .init()
-        self.profile = profile
-        self.fullname = fullname
+enum Badge: Equatable {
+    case gold, silver
+}
+
+struct InitialsRule: Rule {
+    let input: Raw
+    var body: String { String(input.first.prefix(1)) + String(input.last.prefix(1)) }
+}
+
+struct BadgeRule: Rule {
+    let input: Int
+    var body: Badge? {
+        if input > 90 { .gold } else if input > 70 { .silver } else { nil }
     }
 }
 
-/// A plain, hand-written equivalent of `ProfileHeaderData`'s memberwise
-/// construction path, with no `@Mapper` involved at all — the baseline
-/// every other measurement is compared against.
-struct HandWrittenProfileHeaderData: Equatable {
-    let id: UUID
-    let profile: String
-    let fullname: String
+struct CardRule: Rule {
+    let input: Raw
+    var body: Card {
+        Card(
+            title: { input.first },
+            initials: { InitialsRule(input: input) },
+            badge: { BadgeRule(input: input.score) }
+        )
+    }
 }
 
-let iterations = 20_000_000
-
-func measure(_ name: String, _ body: () -> Void) {
-    let start = Date()
-    body()
-    let elapsed = Date().timeIntervalSince(start)
-    print("\(name): \(String(format: "%.3f", elapsed))s for \(iterations) iterations")
+struct HandWritten {
+    static func card(_ raw: Raw) -> Card {
+        let initials = String(raw.first.prefix(1)) + String(raw.last.prefix(1))
+        let badge: Badge? = raw.score > 90 ? .gold : raw.score > 70 ? .silver : nil
+        return Card(title: raw.first, initials: initials, badge: badge)
+    }
 }
 
-var sink = 0
+let inputs = (0..<1024).map { Raw(first: "Name\($0)", last: "Last\($0)", score: $0 % 100) }
+let rounds = 2_000
 
-measure("Mapper builder init") {
-    for _ in 0..<iterations {
-        let value = ProfileHeaderData { Profile, Fullname in
-            Profile { "profile" }
-            Fullname { "fullname" }
+@inline(never)
+func measure(_ name: String, _ make: (Raw) -> Card) {
+    var sink = 0
+    let start = DispatchTime.now().uptimeNanoseconds
+    for _ in 0..<rounds {
+        for raw in inputs {
+            let card = make(raw)
+            sink &+= card.initials.utf8.count &+ (card.badge == nil ? 0 : 1)
         }
-        sink &+= value.profile.utf8.count
     }
+    let ns = Double(DispatchTime.now().uptimeNanoseconds - start) / Double(rounds * inputs.count)
+    print("\(name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(String(format: "%6.1f", ns)) ns/card  (\(sink))")
 }
 
-measure("Hand-written init (canonical, via ProfileHeaderData itself)") {
-    for _ in 0..<iterations {
-        let value = ProfileHeaderData(profile: "profile", fullname: "fullname")
-        sink &+= value.profile.utf8.count
-    }
-}
-
-measure("Direct memberwise init (no @Mapper involved)") {
-    for _ in 0..<iterations {
-        let value = HandWrittenProfileHeaderData(id: .init(), profile: "profile", fullname: "fullname")
-        sink &+= value.profile.utf8.count
-    }
-}
-
-// Keeps the loop bodies from being optimized away entirely as dead code.
-print("(ignore: \(sink))")
+measure("Hand-written") { HandWritten.card($0) }
+measure("Rule + @Mapper") { CardRule(input: $0).execute() }
