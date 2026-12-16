@@ -1,440 +1,166 @@
 # Guide
 
-Deeper detail that doesn't belong in the README: how `@Mapper` expands,
-the full `Rule` composition story, branching edge cases, multiple
-initializers, collection fields, and the full diagnostics list.
-
-## How `@Mapper` expands
-
-`@Mapper` is a Swift **member macro**. It reads your one initializer and
-adds three members: two additive initializers, and a matching
-`@resultBuilder` enum.
+## What `@Mapper` generates
 
 ```swift
-extension Address {
-    init(
-        @Builder
-        _ creation: (
-            _ Street: Boxed<String>,
-            _ City: Boxed<String>,
-            _ PostalCode: Boxed<String>
-        ) -> (String, String, String)
+@Mapper
+public struct Address {
+    public let street: String
+    public var zone: Zone?
+}
+```
+
+expands to:
+
+```swift
+public struct Address {
+    public let street: String
+    public var zone: Zone?
+
+    // Only when the struct declares no initializer of its own.
+    public init(street: String, zone: Zone? = nil) {
+        self.street = street
+        self.zone = zone
+    }
+
+    public init(
+        @SwiftMapper.RuleBuilder<String> street: () -> String,
+        @SwiftMapper.RuleBuilder<Zone?> zone: () -> Zone? = { nil }
     ) {
-        let (street, city, postalCode) = creation(.init(), .init(), .init())
-        self.init(street: street, city: city, postalCode: postalCode)
-    }
-
-    init(
-        street: () -> String,
-        city: () -> String,
-        postalCode: () -> String
-    ) {
-        self.init(street: street(), city: city(), postalCode: postalCode())
-    }
-
-    @resultBuilder
-    enum Builder {
-        static func buildBlock(_ street: String, _ city: String, _ postalCode: String) -> (String, String, String) {
-            (street, city, postalCode)
-        }
-
-        static func buildBlock<Component>(_ component: Component) -> Component {
-            component
-        }
-
-        static func buildEither<Component>(first component: Component) -> Component {
-            component
-        }
-
-        static func buildEither<Component>(second component: Component) -> Component {
-            component
-        }
+        self.init(street: street(), zone: zone())
     }
 }
 ```
 
-The `buildEither` overloads (plus the single-field `buildBlock`) are what
-let `if`/`else` and `switch` appear directly inside the builder closure
-(see [Branching](#branching)).
+That's all. Each field closure is a separate argument with its own result
+builder, so fields type-check independently and wide types stay fast to
+compile (the test suite has a 35-field call).
 
-`Boxed<T>` gives each closure parameter a readable name via
-`callAsFunction`, so `Street { ... }` reads like a keyword but is an
-ordinary function call. The keyword initializer needs no such helper — its
-fields are already ordinary, independently labeled closures. Your existing
-initializer is left untouched — both generated initializers are purely
-additive.
+### Which initializer is mirrored
 
-## Composing field logic with `Rule`
+1. The only initializer, if there is one.
+2. The one marked `@MapperCanonical`.
+3. The one whose labels match the stored property names (so a hand-written
+   `init(from decoder:)` next to it is ignored).
+4. If the type is a struct with no initializers, the derived memberwise one.
 
-`@Mapper` solves "one struct, several fields." `Rule` solves a smaller
-problem: what a single field's mapping logic looks like once it outgrows
-one line, so it doesn't collapse into a private helper method.
+### What is mirrored
+
+| From the canonical initializer | In the generated one                         |
+|--------------------------------|----------------------------------------------|
+| access level, `nonisolated`    | same                                         |
+| attributes (`@MainActor`, …)   | same, minus `@MapperCanonical` and `@objc`   |
+| generic parameters, `where`    | same                                         |
+| `async`, `throws`, `throws(E)` | same; field closures may throw if it throws  |
+| `init?` / `init!`              | same                                         |
+| default values                 | `= { default }`, unless *every* field has one, since then `T()` would match both initializers |
+| `_ value: T`                   | `_ value: () -> T`                           |
+| `consuming`, `@escaping`, …    | dropped from the field type                  |
+| classes                        | `convenience init`                           |
+
+The derived memberwise initializer follows Swift's rules (initialized `let`s
+are skipped; `var`s keep their default; optional `var`s default to `nil`).
+There is one deliberate difference: a `public` type gets a `public`
+initializer, because mapping into a type from another module is the usual
+case. A `private`/`fileprivate` stored property lowers it, as in Swift.
+
+### Generic target types
+
+When a generic type's parameters are inferred, a field that returns a rule
+is ambiguous: `Key` could be the rule type itself. Spell the arguments:
 
 ```swift
-public protocol Rule<Input, Output> {
-    associatedtype Input
-    associatedtype Output
-    var input: Input { get }
-    var body: Output { get }
-}
+Pair<String, Int>(key: { KeyRule(input: raw) }, values: { ... })
 ```
 
-That's the whole protocol — deliberately mirroring `View.body`: one
-computed property, no combinators, no environment.
+## `Rule` and `RuleBuilder`
 
-**Pure rules** need only `input` — construct them at the call site, the
-same way `Text("x")` needs no injection:
+`Rule` has one requirement besides `input`: `@RuleBuilder<Output> var body`.
+`RuleBuilder` turns each expression into `Output`:
 
 ```swift
-struct TournamentTypeRule: Rule {
-    let input: DomainTournamentType
-
-    var body: TournamentType {
-        switch input {
-        case .bullsEye: .bullsEye
-        case .puttPutt: .puttPutt
-        // ...
-        }
+var body: String? {
+    switch input {
+    case let .shout(text): UppercaseRule(input: text)    // Rule  -> String?
+    case .silence: nil                                   // value
     }
 }
 
-TournamentType { TournamentTypeRule(input: domain.tournamentType) }
-```
+var body: [Row] {
+    HeaderRowRule(input: input)       // one element per line
+    DividerRowRule(input: input)
+    Row.footer
+}
 
-**Context-needing rules** take extra, constructor-injected collaborators —
-bundle a small `Input` type when a rule needs more than one value:
-
-```swift
-struct TournamentInfoBannerRule: Rule {
-    struct Input {
-        let eventStatus: DomainEventStatus
-        let playerPosition: DomainPlayerPosition
-    }
-
-    let input: Input
-    let placementBannerMapper: PlacementBannerToPresentationMapper
-    let scheduledToTagTextMapper: ScheduledStatusToTagTextPresentationMapper
-
-    var body: InfoCardBarArrangement { /* ... */ }
+var body: [Row] {
+    input.items.map(RowRule.init(input:))    // [Rule] -> [Row]
 }
 ```
 
-`Rule` and `@Mapper` compose freely — a `Rule`'s `body` can construct and
-invoke a `@Mapper` builder, and a builder closure can construct and invoke
-a `Rule`. Neither needs the other.
+Like every result builder, an explicit `return` turns it off for the whole
+`body`. Then call `.execute()` on child rules yourself.
 
-### Calling a rule — `.execute()`, not `.body`
-
-Call `.execute()` everywhere outside `RuleBuilder`'s own implementation:
+Chaining feeds one rule's output into the next expression without a `let`:
 
 ```swift
-let mapped = TournamentTypeRule(input: domain.tournamentType).execute()
-```
+PositionRule(input: info) { position in
+    PositionLabelRule(input: position)    // -> PositionLabelRule.Output
+}
 
-`.execute()` is just `{ body }`. Prefer it over `.body` because `.body`
-reads like an ordinary stored property, which invites chaining more
-operations off it (`.body.map { ... }`, `.body ?? fallback`) — exactly the
-combinator shape this library avoids. Branch with plain `if let`/`guard
-let`/`switch` instead:
-
-```swift
-// ❌ chains a combinator off the rule's result
-let arrangement = ScheduledStatusToTagTextRule(input: scheduled).execute().value.map { ... } ?? .none
-
-// ✅ invoke, then branch with ordinary control flow
-guard let text = ScheduledStatusToTagTextRule(input: scheduled).execute().value else { return .none }
-```
-
-A rule can also chain directly into the next expression via
-`callAsFunction`, with no `.execute()` at that step — Swift attaches a
-trailing closure automatically right after a rule's initializer call:
-
-```swift
-PlayerPositionFromExpandedInfoRule(input: expandedInfo) { playerPosition in
-    PlayerPositionRule(input: .init(playerPosition: playerPosition, positionScore: positionScore))
+DateRangeRule(input: status) { range in
+    .subtitle(label: range)               // -> a plain value
 }
 ```
 
-The whole expression has type `PlayerPositionRule.Output`. A second
-overload covers the same shape when the continuation produces a plain
-value instead of another rule:
+### Performance
 
-```swift
-EventStatusToDateRule(input: input.status) { dateRange in
-    InfoCardTextArrangement.threeItems(
-        headlineTextItem: .headLine(label: input.name),
-        subtitleTextItem: .subtitle(label: dateRange),
-        primaryInfoTextItem: LeagueInviteCardFeatureListRule(input: input).execute()
-    )
-}
-```
-
-### `RuleBuilder`'s tail-delegation sugar
-
-`body` is declared `@RuleBuilder<Output>` (see
-`Sources/SwiftMapper/RuleBuilder.swift`), mirroring `@ViewBuilder var body:
-Body { get }`. When a `Rule`'s `body` is **pure tail delegation to one
-child rule — no `return` anywhere in the property** — construct that child
-directly, no `.execute()` needed:
-
-```swift
-struct TournamentTypeBadgeRule: Rule {
-    let input: DomainTournamentType
-
-    var body: TournamentType {
-        TournamentTypeRule(input: input)   // invoked for you
-    }
-}
-```
-
-This also works for `switch`/`if`-`else` as the body's sole expression,
-mixing plain values and child rules per branch:
-
-```swift
-var body: TournamentLeaderboardFiltersData? {
-    switch onEnum(of: input.expandedInfo) {
-    case let .CourseRoundExpanded(courseRound):
-        CourseRoundLeaderboardFiltersRule(input: .init(expandedInfo: input.expandedInfo, courseRound: courseRound))
-    case .ClosestToPinExpanded, .LongestDriveExpanded:
-        LocationLeaderboardFiltersRule(input: input.expandedInfo)
-    default:
-        nil
-    }
-}
-```
-
-And for an array-typed `Output`, one rule (or value) per line — the same
-"one row per line" shape as `ForEach`, but for a fixed, statically known
-set of rows:
-
-```swift
-var body: [DataState<TournamentSettingsItemData>] {
-    TournamentSettingsAttemptsRule(input: input.attempts)
-    TournamentSettingsGameNameRule(input: input.courseName)
-    TournamentSettingsHolesRule(input: input.puttPuttTournament.numberOfHoles)
-    BooleanSettingsItemRule(input: .init(headline: .tieBreaker, enabled: input.isTieBreakerEnabled))
-    TournamentSettingsParticipantsRule(input: input.puttPuttTournament.participants)
-}
-```
-
-This only resolves the body's own tail expression, one level deep. It
-stops helping the moment a `return` appears anywhere in the property
-(Swift falls back to ordinary getter semantics for the whole property — a
-general Swift rule, not specific to `RuleBuilder`), or when a child rule's
-value is:
-
-- assigned to an intermediate `let` and used later — use the chaining
-  `callAsFunction(_:)` overload above instead,
-- one argument among several in a larger initializer or function call,
-- the receiver of a further member-access chain,
-- inside a nested closure like `.map { ChildRule(input: $0) }`.
-
-For any of those, invoke the rule explicitly:
-
-```swift
-var body: InfoCardBarArrangement {
-    let placementBanner = placementBannerMapper.map(...)
-    if case .visible = placementBanner { return placementBanner }
-    guard case let .scheduled(scheduled) = onEnum(of: input.eventStatus) else { return .none }
-    return ScheduledInfoBannerRule(input: .init(scheduled: scheduled)).execute()
-}
-```
-
-A `@Mapper`-generated `Boxed<T>` field also accepts a closure returning
-`some Rule<_, T>` directly, invoking it for you — so `.execute()` is
-optional inside a builder field (only a standalone `let`/`return`, as
-above, needs it explicitly):
-
-```swift
-// equivalent — Boxed invokes the rule for you when the closure returns a Rule:
-TournamentType { TournamentTypeRule(input: domain.tournamentType).execute() }
-TournamentType { TournamentTypeRule(input: domain.tournamentType) }
-```
-
-This also resolves the case where the field's type is `Optional` and the
-rule's `Output` is the non-optional wrapped type — no `Optional(...)`
-wrapping or cast needed at the call site.
-
-### `Rule` non-goals
-
-- **No generic value combinators.** No `.pullback`, no `.map`/`??` chained
-  off a stored result. The continuation `callAsFunction(_:)` overloads are
-  one direct hop into the next expression, evaluated immediately — not a
-  standalone operator you chain further off of.
-- **`.body` is a convention, not compiler-enforced.** Swift can't make a
-  protocol requirement less accessible than the protocol itself, so
-  nothing stops a call site from writing `.body` directly. Treat it like
-  reading `someView.body` in SwiftUI — it compiles, and it's still wrong.
-  Catch it in review (`grep -rn '\.body' Sources/`, excluding
-  `RuleBuilder`/`Boxed` themselves).
-- **No tree-walking, no ambient dependency resolution.** Dependencies are
-  always threaded explicitly. `RuleBuilder` resolves exactly one level per
-  composed child, statically — there's no DI container or rendering
-  engine underneath.
-- **Not retrofitted onto every mapper.** Adopt it for new, genuinely
-  single-input leaf rules; a mapper that naturally takes several labeled
-  parameters keeps that shape.
-
-## Branching
-
-`if`/`else` and `switch` can appear directly inside a builder closure —
-each branch just needs to produce the same field type:
-
-```swift
-Handicap { Trend in
-    switch domain.trend {
-    case .up:
-        Trend { .up }
-    case .down:
-        Trend { .down }
-    case .none:
-        Trend { .flat }
-    }
-}
-
-PersonData { FirstName, LastName, Age in
-    FirstName { "Ada" }
-    LastName { "Lovelace" }
-    if isSenior {
-        Age { 90 }
-    } else {
-        Age { 36 }
-    }
-}
-```
-
-A plain `if` with **no** `else` isn't supported, even for an
-already-Optional field — Swift's result-builder desugaring would wrap it
-in one more level of `Optional`, producing `T??`. Write the `else`
-explicitly:
-
-```swift
-NicknameData { FirstName, Nickname in
-    FirstName { "Grace" }
-    if hasNickname {
-        Nickname { "Amazing Grace" }
-    } else {
-        Nickname { nil }
-    }
-}
-```
-
-Each branch may only set **exactly one** field per statement (or all
-fields, if the branch is the closure's only statement) — split
-multi-field conditions into their own `if`/`else` blocks.
-
-## Multiple initializers
-
-`@Mapper` needs exactly one initializer to define the builder's fields,
-but real types sometimes have more than one — a hand-written
-`Decodable.init(from:)`, say. `@Mapper` first tries auto-detection: if
-exactly one initializer's parameter labels exactly match the type's
-stored property names, that one is used automatically:
-
-```swift
-@Mapper
-struct User: Decodable {
-    let id: UUID
-    let name: String
-
-    // Auto-detected: labels match the stored properties; init(from:) isn't a candidate.
-    init(id: UUID, name: String) {
-        self.id = id
-        self.name = name
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try container.decode(UUID.self, forKey: .id)
-        self.name = try container.decode(String.self, forKey: .name)
-    }
-}
-
-let user = User { Id, Name in
-    Id { UUID() }
-    Name { rawInput.name }
-}
-```
-
-If auto-detection can't find exactly one unambiguous candidate, attach
-`@MapperCanonical` to the initializer that should define the builder — it
-always wins, and every other initializer is left untouched:
-
-```swift
-@Mapper
-struct User: Decodable {
-    let id: UUID
-    let name: String
-
-    @MapperCanonical
-    init(id: UUID, name: String) {
-        self.id = id
-        self.name = name
-    }
-
-    init(from decoder: Decoder) throws { /* ... */ }
-}
-```
-
-`@MapperCanonical` is a marker only — it generates no code, and has no
-effect on a type with just one initializer. Marking two initializers on
-the same type is a compile-time error, and so is auto-detection finding
-more than one candidate — see [Diagnostics](#diagnostics).
-
-## Collection fields
-
-Array fields already work with the plain closure form:
-
-```swift
-Items { domain.items.map(ItemViewModel.init) }
-```
-
-For a different source collection mapped element-by-element, `Boxed`
-also ships a `mapping:` overload so the call stays labeled instead of a
-bare `.map { }`:
-
-```swift
-@Mapper
-struct Cart: Equatable {
-    let itemTitles: [String]
-
-    init(itemTitles: [String]) {
-        self.itemTitles = itemTitles
-    }
-}
-
-let cart = Cart { ItemTitles in
-    ItemTitles(mapping: domain.items) { domainItem in
-        domainItem.name.capitalized
-    }
-}
-```
-
-`mapping:` also has a `Rule`-returning overload, so each element can come
-from a per-element `Rule` directly, no trailing `.execute()`:
-
-```swift
-Items(mapping: domain.items) { domainItem in
-    ItemRule(input: domainItem)
-}
-```
+Everything on the call path is `@inlinable`, so rules and generated
+initializers specialize into the caller and compile down to the same code
+as hand-written mapping, even across modules. Check it with
+`swift run -c release Bench`.
 
 ## Diagnostics
 
-`@Mapper` reports errors at compile time, pointing at the exact syntax
-that's wrong — with a Fix-It where one makes sense:
+| Message | Fix |
+|---|---|
+| can only be attached to a struct, class, or actor | — |
+| needs an initializer to mirror | classes and actors must declare one |
+| can't tell which initializer to mirror | add `@MapperCanonical` (Fix-It offered) |
+| only one initializer can be marked `@MapperCanonical` | remove one |
+| doesn't support variadic / inout / opaque (`some`) parameters | use `[T]`, a return value, or a generic parameter |
+| needs an initializer with at least one parameter | — |
+| needs an explicit type for `x` | write `var x: Int = 0`, or an initializer |
+| can't derive an initializer for property wrappers | write the initializer; `@Mapper` mirrors it |
 
-- **Not a struct or class.**
-- **Missing initializer.**
-- **Multiple initializers**, none canonical or auto-detected — Fix-It
-  inserts `@MapperCanonical` above each one.
-- **Multiple canonical initializers** — only one `@MapperCanonical` is
-  allowed per type.
-- **Unsupported (variadic) parameters.**
-- **Unlabeled parameters** (`_ name: String`) — Fix-It promotes the
-  internal name to also be the label.
-- **No fields** — the initializer needs at least one parameter.
-- **Colliding capitalized field labels** — e.g. `name` and `Name` would
-  otherwise produce a duplicate-named builder parameter. Rename one.
-- **Existing `Builder` member collision** — rename that member, or don't
-  apply `@Mapper` here.
+## Migrating from 2.x
+
+The builder-block initializer is replaced by the labeled one, which 2.x
+already generated:
+
+```swift
+// 2.x
+LocatorDetailsData { Id, ImageUrl, PrimaryText, DetailTags, FavoriteState in
+    Id { details.id }
+    ImageUrl { LocatorImageStateRule(input: details.logo) }
+    PrimaryText { details.name }
+    DetailTags { details.tags.map { TagRule(input: $0).execute() } }
+    FavoriteState { .loading }
+}
+
+// 3.0
+LocatorDetailsData(
+    id: { details.id },
+    imageUrl: { LocatorImageStateRule(input: details.logo) },
+    primaryText: { details.name },
+    detailTags: { details.tags.map(TagRule.init(input:)) },
+    favoriteState: { .loading }    // or omit it, if the init has a default
+)
+```
+
+| 2.x | 3.0 |
+|---|---|
+| `T { A, B in A { x }; B { y } }` | `T(a: { x }, b: { y })` |
+| `Items(mapping: xs) { ItemRule(input: $0) }` | `items: { xs.map(ItemRule.init(input:)) }` |
+| `Boxed()(rule)` | `rule.execute()` |
+| a hand-written memberwise `init` | delete it |
+| `T.Builder` | removed |
