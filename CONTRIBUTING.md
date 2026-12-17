@@ -27,11 +27,11 @@ wording tweak), a plan isn't necessary — just open a PR.
 2. State non-goals explicitly. "Everything the code could plausibly do" is
    not scope — write down what you're deliberately *not* doing and why.
 3. Add tests before/alongside the change:
-   - Macro-expansion tests in `Tests/SwiftMapperTests/MapperMacroExpansionTests.swift`
-     assert the exact generated code (and diagnostics) for a given input.
-   - Integration tests in `Tests/SwiftMapperTests/MapperIntegrationTests.swift`
-     compile a real `@Mapper`-annotated type and assert on its runtime
-     behavior.
+   - `MapperMacroExpansionTests.swift` asserts the exact generated code and
+     diagnostics.
+   - `MapperIntegrationTests.swift` and `RuleTests.swift` compile real types
+     and check runtime behavior.
+   - `DocExamples.swift` holds the README/GUIDE examples; keep it compiling.
 4. Update `README.md` for anything user-facing (new capability, new
    diagnostic, changed requirement).
 5. Run the full check locally before opening a PR:
@@ -43,12 +43,10 @@ wording tweak), a plan isn't necessary — just open a PR.
 
 ## Code conventions
 
-- Mapper field names should read as what the value *is*, not how it was
-  obtained (prefer `Fullname { user.displayName }` over
-  `FullnameFromDisplayName { user.displayName }`).
-- Prefer an explicit `if`/`else` over `??`/optional-coalescing inside a
-  builder closure when the two branches represent genuinely different
-  mapping logic, not just a default value.
+- Name rules after what they produce (`DistanceLabelRule`), not how
+  (`MeasurementFormattingRule`).
+- Inside a field closure or `body`, branch with `if`/`switch` when the
+  branches are genuinely different mappings; `??` is for defaults.
 - Context/dependency parameters a mapping needs (e.g. a locale, a feature
   flag) should be threaded explicitly as parameters to the mapping function,
   not looked up ambiently/globally.
