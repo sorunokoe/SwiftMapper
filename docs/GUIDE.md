@@ -113,7 +113,24 @@ var body: [Row] {
 var body: [Row] {
     input.items.map(RowRule.init(input:))    // [Rule] -> [Row]
 }
+
+var body: [Row] {
+    for item in input.items where item.isVisible {
+        RowRule(input: item)                 // one element per iteration
+    }
+}
+
+var body: Badge? {
+    if let score = input.score {             // no `else`: nil otherwise
+        BadgeRule(input: score)
+    }
+}
 ```
+
+A `for` loop or an `if` without `else` must be the only statement in an
+array body: write `[header] + ...` rather than mixing it with element
+lines. Supporting the mix (`buildPartialBlock`) makes every array body
+about 12x slower to build, so it's left out on purpose.
 
 Like every result builder, an explicit `return` turns it off for the whole
 `body`. Then call `.execute()` on child rules yourself.

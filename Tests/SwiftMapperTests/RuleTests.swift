@@ -61,6 +61,34 @@ private struct FirstUpper: Rule {
     var body: String? { input.first.map(Upper.init(input:)) }
 }
 
+/// `if` without `else`: `nil` for an optional.
+private struct Nickname: Rule {
+    let input: String?
+    var body: String? {
+        if let input, !input.isEmpty { Upper(input: input) }
+    }
+}
+
+/// `for` builds an array; `if` without `else` adds nothing when false.
+private struct Initials: Rule {
+    let input: [String]
+    var body: [String] {
+        for word in input where !word.isEmpty {
+            Upper(input: String(word.prefix(1)))
+        }
+    }
+}
+
+private struct Badges: Rule {
+    let input: Int
+    var body: [String] {
+        if input > 10 {
+            "top"
+            Upper(input: "ten")
+        }
+    }
+}
+
 /// Chaining one rule into the next, and into a plain value.
 private struct ShoutLength: Rule {
     let input: String
@@ -101,6 +129,15 @@ struct RuleTests {
     @Test func arrays() {
         #expect(Stats(input: "ab").execute() == [2, 4, 6])
         #expect(Lengths(input: ["a", "bcd"]).execute() == [1, 3])
+    }
+
+    @Test func ifWithoutElseAndFor() {
+        #expect(Nickname(input: "ada").execute() == "ADA")
+        #expect(Nickname(input: "").execute() == nil)
+        #expect(Nickname(input: nil).execute() == nil)
+        #expect(Initials(input: ["ada", "", "lovelace"]).execute() == ["A", "L"])
+        #expect(Badges(input: 11).execute() == ["top", "TEN"])
+        #expect(Badges(input: 1).execute() == [])
     }
 
     @Test func optionalRule() {

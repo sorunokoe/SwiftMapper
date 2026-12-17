@@ -6,7 +6,7 @@ Mappers that read like the type they build, composed from small rules.
 
 ``Mapper()`` adds an initializer that takes one closure per field. Each
 closure is a ``RuleBuilder``, so it can hold a value, a ``Rule``, an array
-of rules, or an `if`/`switch`:
+of rules, an `if`/`switch`, or a `for` loop:
 
 ```swift
 @Mapper

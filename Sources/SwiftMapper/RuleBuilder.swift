@@ -11,8 +11,10 @@
 /// | an array of rules | `[T]`         | each rule, executed        |
 ///
 /// `if`/`else` and `switch` work as long as every branch resolves to the
-/// expected type. When the expected type is an array, several lines build it
-/// one element per line.
+/// expected type. An `if` without `else` gives `nil` for an optional and no
+/// elements for an array. When the expected type is an array, several lines
+/// build it one element per line, and a `for` loop adds one element per
+/// iteration (as the only statement in the closure).
 ///
 /// Like any result builder, it is switched off by an explicit `return`. Use
 /// ``Rule/execute()`` in that case.
@@ -57,6 +59,12 @@ public enum RuleBuilder<Output> {
     public static func buildEither(second component: Output) -> Output {
         component
     }
+
+    /// `if` without `else` in an optional: `nil` when the condition fails.
+    @inlinable
+    public static func buildOptional<Wrapped>(_ component: Output?) -> Output where Output == Wrapped? {
+        component ?? nil
+    }
 }
 
 // MARK: - One array element per line
@@ -75,5 +83,17 @@ public extension RuleBuilder {
     @inlinable
     static func buildBlock<Element>(_ elements: Element...) -> [Element] where Output == [Element] {
         elements
+    }
+
+    /// `if` without `else`: no elements when the condition fails.
+    @inlinable
+    static func buildOptional<Element>(_ elements: [Element]?) -> [Element] where Output == [Element] {
+        elements ?? []
+    }
+
+    /// `for`: the elements of every iteration, in order.
+    @inlinable
+    static func buildArray<Element>(_ iterations: [[Element]]) -> [Element] where Output == [Element] {
+        iterations.flatMap(\.self)
     }
 }

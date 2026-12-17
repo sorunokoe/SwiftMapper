@@ -50,6 +50,8 @@ every field is a closure. Inside a field closure you can write:
 | an optional rule (`x.map(R.init)`) | `T?`       | its output, or `nil`     |
 | an array of rules                  | `[T]`      | every rule's output      |
 | `if` / `switch`                    | any        | whichever branch runs    |
+| `if let x { ... }` (no `else`)     | `T?`       | its output, or `nil`     |
+| `for x in xs { ... }`              | `[T]`      | one element per iteration|
 
 If the struct has no initializer, `@Mapper` writes the memberwise one for
 you (and makes it `public` on a `public` type). Default values carry over.
