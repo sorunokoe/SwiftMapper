@@ -230,7 +230,7 @@ struct MapperIntegrationTests {
 
     @Test("#line defaults record the caller")
     func callerLocation() {
-        let located = Located(value: { 1 }); let line: UInt = #line
+        let (located, line) = (Located(value: { 1 }), UInt(#line))
         #expect(located.line == line)
     }
 

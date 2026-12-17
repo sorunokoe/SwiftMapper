@@ -127,8 +127,8 @@ struct Field {
     /// Defaulted to `#line`, `#fileID`, …: forwarded as is, because inside a
     /// closure the literal would describe the generated code, not the caller.
     var forwardsDefault: Bool {
-        guard let name = defaultValue?.as(MacroExpansionExprSyntax.self)?.macroName.text else { return false }
-        return ["line", "column", "file", "fileID", "filePath", "function", "dsohandle"].contains(name)
+        guard let literal = defaultValue?.as(MacroExpansionExprSyntax.self)?.macroName.text else { return false }
+        return ["line", "column", "file", "fileID", "filePath", "function", "dsohandle"].contains(literal)
     }
 
     static func all(in initializer: InitializerDeclSyntax) throws -> [Field] {
