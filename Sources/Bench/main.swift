@@ -66,7 +66,9 @@ func measure(_ name: String, _ make: (Raw) -> Card) {
         }
     }
     let ns = Double(DispatchTime.now().uptimeNanoseconds - start) / Double(rounds * inputs.count)
-    print("\(name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(String(format: "%6.1f", ns)) ns/card  (\(sink))")
+    let rounded = (ns * 10).rounded() / 10
+    let line = "\(name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(rounded) ns/card  (\(sink))\n"
+    FileHandle.standardOutput.write(Data(line.utf8))
 }
 
 measure("Hand-written") { HandWritten.card($0) }
