@@ -53,13 +53,13 @@ private struct SubtitleRule: Rule {
     var body: Subtitle { DateRangeRule(input: input) { range in .subtitle(label: range) } }
 }
 
-// GUIDE: "Migrating from 2.x", with an ocean-sized type.
-private struct LocatorImageStateRule: Rule { let input: String?; var body: String { input ?? "" } }
-private struct DetailsTagRule: Rule { let input: String; var body: Tag { Tag(name: input) } }
-private struct Details { let id = "1"; let logo: String? = nil; let name = "n"; let tags = ["a"]; let coaches = ["c"] }
+// GUIDE: "Migrating from 2.x", with a wide type.
+private struct ImageURLRule: Rule { let input: String?; var body: String { input ?? "" } }
+private struct TagNameRule: Rule { let input: String; var body: Tag { Tag(name: input) } }
+private struct Details { let id = "1"; let logo: String? = nil; let name = "n"; let tags = ["a"]; let staff = ["c"] }
 
 @Mapper
-private struct LocatorDetailsData {
+private struct VenueDetails {
     let id: String
     let imageUrl: String
     let primaryText: String
@@ -67,31 +67,31 @@ private struct LocatorDetailsData {
     let distanceInMeters: Double?
     let detailTags: [Tag]
     let description: String?
-    let detailsMode: Int
-    let detailsListedItems: [Tag]
+    let layout: Int
+    let listedItems: [Tag]
     let contact: String?
     let primaryButton: String?
     var secondaryButton: String = ""
     var favoriteState: FavoriteState = .loading
 }
 
-private func migrated(details: Details) -> LocatorDetailsData {
-    LocatorDetailsData(
+private func migrated(details: Details) -> VenueDetails {
+    VenueDetails(
         id: { details.id },
-        imageUrl: { LocatorImageStateRule(input: details.logo) },
+        imageUrl: { ImageURLRule(input: details.logo) },
         primaryText: { details.name },
         secondaryText: { nil },
         distanceInMeters: { 12 },
-        detailTags: { details.tags.map(DetailsTagRule.init(input:)) },
-        description: { LocatorImageStateRule(input: details.logo) },
-        detailsMode: { 0 },
-        detailsListedItems: { [DetailsTagRule(input: "x"), DetailsTagRule(input: "y")] },
-        contact: { details.logo.map(LocatorImageStateRule.init(input:)) },
+        detailTags: { details.tags.map(TagNameRule.init(input:)) },
+        description: { ImageURLRule(input: details.logo) },
+        layout: { 0 },
+        listedItems: { [TagNameRule(input: "x"), TagNameRule(input: "y")] },
+        contact: { details.logo.map(ImageURLRule.init(input:)) },
         primaryButton: {
-            if details.coaches.isEmpty {
+            if details.staff.isEmpty {
                 nil
             } else {
-                LocatorImageStateRule(input: details.name)
+                ImageURLRule(input: details.name)
             }
         },
         favoriteState: { .loading }

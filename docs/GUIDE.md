@@ -73,9 +73,9 @@ the same file or not (reproduced on Swift 6.4). A function outside the
 macro works:
 
 ```swift
-private func sampleHeader() -> HoleHeader { HoleHeader(name: "Hole 1", par: "Par 4") }
+private func sampleAddress() -> Address { Address(street: "1 Main St", city: "Springfield") }
 
-#Preview { HoleHeaderView(header: sampleHeader()) }
+#Preview { AddressView(address: sampleAddress()) }
 ```
 
 Types that previews construct directly should keep their hand-written
@@ -191,18 +191,18 @@ already generated:
 
 ```swift
 // 2.x
-LocatorDetailsData { Id, ImageUrl, PrimaryText, DetailTags, FavoriteState in
+VenueDetails { Id, ImageUrl, PrimaryText, DetailTags, FavoriteState in
     Id { details.id }
-    ImageUrl { LocatorImageStateRule(input: details.logo) }
+    ImageUrl { ImageURLRule(input: details.logo) }
     PrimaryText { details.name }
     DetailTags { details.tags.map { TagRule(input: $0).execute() } }
     FavoriteState { .loading }
 }
 
 // 3.0
-LocatorDetailsData(
+VenueDetails(
     id: { details.id },
-    imageUrl: { LocatorImageStateRule(input: details.logo) },
+    imageUrl: { ImageURLRule(input: details.logo) },
     primaryText: { details.name },
     detailTags: { details.tags.map(TagRule.init(input:)) },
     favoriteState: { .loading }    // or omit it, if the init has a default
@@ -214,6 +214,6 @@ LocatorDetailsData(
 | `T { A, B in A { x }; B { y } }` | `T(a: { x }, b: { y })` |
 | `Items(mapping: xs) { ItemRule(input: $0) }` | `items: { xs.map(ItemRule.init(input:)) }` |
 | `Boxed()(rule)` | `rule.execute()` |
-| a hand-written memberwise `init` | delete it |
+| a hand-written memberwise `init` | delete it, unless a `#Preview` builds the type directly |
 | `T.Builder` | removed |
 | generated init takes the *type's* access | it takes the mirrored *init's* access |
