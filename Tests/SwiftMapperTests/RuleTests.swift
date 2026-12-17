@@ -145,12 +145,9 @@ struct RuleTests {
         #expect(FirstUpper(input: []).execute() == nil)
     }
 
-    @Test func chaining() throws {
+    @Test func chaining() {
         #expect(ShoutLength(input: "abc").execute() == 4)
         #expect(Decorated(input: "a").execute() == "<A>")
-
-        struct Boom: Error {}
-        #expect(throws: Boom.self) { try Upper(input: "a") { _ -> Int in throw Boom() } }
     }
 
     @Test func classicBodies() {

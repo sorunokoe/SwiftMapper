@@ -41,7 +41,8 @@ public extension Rule {
         body
     }
 
-    /// Runs the rule and feeds its output into the next rule:
+    /// Runs the rule and feeds its output into the next rule. Not `rethrows`:
+    /// Swift 6.1 treats a `rethrows` call inside a `body` as throwing.
     ///
     /// ```swift
     /// PlayerPositionRule(input: info) { position in
@@ -49,8 +50,8 @@ public extension Rule {
     /// }
     /// ```
     @inlinable
-    func callAsFunction<Next: Rule>(_ next: (Output) throws -> Next) rethrows -> Next.Output {
-        try next(execute()).execute()
+    func callAsFunction<Next: Rule>(_ next: (Output) -> Next) -> Next.Output {
+        next(execute()).execute()
     }
 
     /// Runs the rule and feeds its output into a plain expression:
@@ -61,7 +62,7 @@ public extension Rule {
     /// }
     /// ```
     @inlinable
-    func callAsFunction<Result>(_ next: (Output) throws -> Result) rethrows -> Result {
-        try next(execute())
+    func callAsFunction<Result>(_ next: (Output) -> Result) -> Result {
+        next(execute())
     }
 }
