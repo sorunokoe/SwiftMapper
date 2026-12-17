@@ -100,12 +100,14 @@ extension InitializerDeclSyntax {
     var parameters: FunctionParameterListSyntax {
         signature.parameterClause.parameters
     }
+}
 
-    fileprivate var isMarkedCanonical: Bool {
+private extension InitializerDeclSyntax {
+    var isMarkedCanonical: Bool {
         attributes.contains { $0.attributeName == "MapperCanonical" }
     }
 
-    fileprivate var markedCanonical: InitializerDeclSyntax {
+    var markedCanonical: InitializerDeclSyntax {
         let indentation = leadingTrivia.pieces.last.flatMap { piece -> Trivia? in
             switch piece {
             case .spaces, .tabs: Trivia(pieces: [piece])

@@ -118,10 +118,10 @@ struct Field {
                 diagnostics.append(Diagnostic(node: parameter, message: MapperMessage.unsupportedParameter(unsupported)))
                 return nil
             }
-            let name = parameter.secondName ?? parameter.firstName
+            let internalName = parameter.secondName ?? parameter.firstName
             return Field(
                 label: parameter.firstName.trimmed,
-                name: name.tokenKind == .wildcard ? .identifier("field\(index)") : name.trimmed,
+                name: internalName.tokenKind == .wildcard ? .identifier("field\(index)") : internalName.trimmed,
                 type: parameter.type.asValueType,
                 defaultValue: parameter.defaultValue?.value.trimmed
             )
