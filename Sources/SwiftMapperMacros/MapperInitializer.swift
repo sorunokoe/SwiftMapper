@@ -180,6 +180,11 @@ private extension TypeSyntax {
     /// such as `@MainActor` or `@Sendable` are kept.
     var asValueType: TypeSyntax {
         guard let attributed = self.as(AttributedTypeSyntax.self) else { return trimmed }
+        // `@autoclosure () -> T` is passed a `T`.
+        if attributed.attributes.contains(where: { $0.attributeName == "autoclosure" }),
+           let function = attributed.baseType.as(FunctionTypeSyntax.self) {
+            return function.returnClause.type.asValueType
+        }
         let attributes = attributed.attributes.filter { !["escaping", "autoclosure"].contains($0.attributeName) }
         guard !attributes.isEmpty else { return attributed.baseType.trimmed }
         return TypeSyntax(attributed.with(\.specifiers, []).with(\.attributes, attributes)).trimmed

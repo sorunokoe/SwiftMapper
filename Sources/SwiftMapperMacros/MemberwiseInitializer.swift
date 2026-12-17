@@ -72,18 +72,19 @@ enum MemberwiseInitializer {
         }
     }
 
-    /// Same access as Swift's memberwise init would have, except that a
-    /// `public` type gets a `public` initializer: mapping into a type from
-    /// another module is the common case.
+    /// Same access as Swift's memberwise init, except that it can reach
+    /// `public` (or `package`): the lowest access among the type and its
+    /// stored properties, where no modifier means `internal`.
     private static func accessLevel(of declaration: some DeclGroupSyntax, properties: [StoredProperty]) -> Keyword? {
-        let propertyAccess = Set(properties.compactMap(\.access))
-        if propertyAccess.contains(.private) { return .private }
-        if propertyAccess.contains(.fileprivate) { return .fileprivate }
-        switch declaration.modifiers.accessLevel {
-        case .open, .public: return .public
-        case .package: return .package
-        default: return nil
+        let typeAccess: Keyword = switch declaration.modifiers.accessLevel {
+        case .open, .public: .public
+        case .package: .package
+        default: .internal // a private type's members are already confined
         }
+        let levels: [Keyword] = [.private, .fileprivate, .internal, .package, .public]
+        let rank = { (level: Keyword?) in levels.firstIndex(of: level == .open ? .public : level ?? .internal) ?? 2 }
+        let lowest = properties.map { rank($0.access) }.reduce(rank(typeAccess), min)
+        return lowest == 2 ? nil : levels[lowest]
     }
 }
 

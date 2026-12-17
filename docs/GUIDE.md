@@ -81,9 +81,10 @@ private func sampleAddress() -> Address { Address(street: "1 Main St", city: "Sp
 
 Types that previews construct directly should keep their hand-written
 initializer.
-There is one deliberate difference: a `public` type gets a `public`
-initializer, because mapping into a type from another module is the usual
-case. A `private`/`fileprivate` stored property lowers it, as in Swift.
+There is one deliberate difference: when the type and every stored property
+are `public`, the initializer is `public` too, because mapping into a type
+from another module is the usual case. Otherwise it takes the lowest of
+those access levels, as in Swift.
 
 A macro sees syntax, not types, so an unannotated `var` needs its type
 spelled in its default value. Literals, `T(...)`, `T.init(...)`, `[T]()`,

@@ -60,7 +60,7 @@ every field is a closure. Inside a field closure you can write:
 | `for x in xs { ... }`              | `[T]`      | one element per iteration|
 
 If the struct has no initializer, `@Mapper` writes the memberwise one for
-you (and makes it `public` on a `public` type). Default values carry over.
+you (and makes it `public` when the type and its stored properties are). Default values carry over.
 Classes, actors, generics, `throws`, `async`, and `init?` all work.
 
 > [!NOTE]

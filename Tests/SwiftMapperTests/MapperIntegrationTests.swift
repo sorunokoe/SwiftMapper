@@ -30,6 +30,16 @@ public struct PublicModel: Equatable {
     public var tags: [String] = []
 }
 
+/// `@autoclosure` fields produce the value itself.
+@Mapper
+private struct Deferred {
+    let value: Int
+
+    init(value: @autoclosure () -> Int) {
+        self.value = value()
+    }
+}
+
 /// `rethrows` becomes `throws`; a wildcard can't reuse a real name.
 @Mapper
 private struct Computed {
@@ -73,7 +83,7 @@ private struct Profile: Equatable {
     enum State: Equatable { case loading, loaded(String) }
 
     init(name: String, state: State = .loading) {
-        id = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+        id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
         self.name = name
         self.state = state
     }
@@ -226,6 +236,7 @@ struct MapperIntegrationTests {
     @Test("rethrows initializers and wildcard names")
     func rethrowsAndWildcards() throws {
         #expect(try Computed(unused: { 0 }, field0: { 1 }, make: { { 41 } }).value == 42)
+        #expect(Deferred(value: { 7 }).value == 7)
     }
 
     @Test("#line defaults record the caller")

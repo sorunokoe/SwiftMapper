@@ -191,13 +191,13 @@ final class MapperMacroExpansionTests: XCTestCase {
             @Mapper
             public struct Counter {
                 public private(set) var value: Int
-                private(set) var step: Int
+                public fileprivate(set) var step: Int
             }
             """,
             expandedSource: """
             public struct Counter {
                 public private(set) var value: Int
-                private(set) var step: Int
+                public fileprivate(set) var step: Int
 
                 public init(value: Int, step: Int) {
                     self.value = value
@@ -267,6 +267,83 @@ final class MapperMacroExpansionTests: XCTestCase {
                 }
             }
             """,
+            macros: macros
+        )
+    }
+
+    func testInternalPropertyKeepsDerivedInitInternal() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            public struct Mixed {
+                public let name: String
+                let id: Int
+            }
+            """,
+            expandedSource: """
+            public struct Mixed {
+                public let name: String
+                let id: Int
+
+                init(name: String, id: Int) {
+                    self.name = name
+                    self.id = id
+                }
+
+                init(
+                    @SwiftMapper.RuleBuilder<String> name: () -> String,
+                    @SwiftMapper.RuleBuilder<Int> id: () -> Int
+                ) {
+                    self.init(name: name(), id: id())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testAutoclosureFieldProducesTheValue() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            struct Lazy {
+                init(value: @autoclosure @escaping () -> Int) {}
+            }
+            """,
+            expandedSource: """
+            struct Lazy {
+                init(value: @autoclosure @escaping () -> Int) {}
+
+                init(
+                    @SwiftMapper.RuleBuilder<Int> value: () -> Int
+                ) {
+                    self.init(value: value())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testUninferableValueDoesNotBorrowNextAnnotation() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            struct S {
+                var value = makeValue(), count: Int
+            }
+            """,
+            expandedSource: """
+            struct S {
+                var value = makeValue(), count: Int
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message: "@Mapper can't infer the type of 'value'; annotate it, or write an initializer",
+                    line: 3, column: 9
+                ),
+            ],
             macros: macros
         )
     }
