@@ -172,11 +172,7 @@ private struct Ownership: Equatable {
 private struct Callbacks {
     let onTap: @MainActor @Sendable () -> Void
     let transform: (Int) -> Int
-
-    init(onTap: @escaping @MainActor @Sendable () -> Void, transform: @escaping (Int) -> Int) {
-        self.onTap = onTap
-        self.transform = transform
-    }
+    var onDone: (() -> Void)?
 }
 
 @Mapper

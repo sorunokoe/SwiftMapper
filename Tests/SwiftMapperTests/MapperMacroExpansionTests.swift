@@ -148,6 +148,43 @@ final class MapperMacroExpansionTests: XCTestCase {
         )
     }
 
+    func testDerivedClosureParametersEscape() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            struct Row {
+                let onTap: @MainActor () -> Void
+                let format: ((Int) -> String)
+                var onDone: (() -> Void)?
+            }
+            """,
+            expandedSource: """
+            struct Row {
+                let onTap: @MainActor () -> Void
+                let format: ((Int) -> String)
+                var onDone: (() -> Void)?
+
+                init(onTap: @escaping @MainActor () -> Void, format: @escaping ((Int) -> String), onDone: (() -> Void)? = nil) {
+                    self.onTap = onTap
+                    self.format = format
+                    self.onDone = onDone
+                }
+
+                init(
+                    @SwiftMapper.RuleBuilder<@MainActor () -> Void> onTap: () -> @MainActor () -> Void,
+                    @SwiftMapper.RuleBuilder<((Int) -> String)> format: () -> ((Int) -> String),
+                    @SwiftMapper.RuleBuilder<(() -> Void)?> onDone: () -> (() -> Void)? = {
+                        nil
+                    }
+                ) {
+                    self.init(onTap: onTap(), format: format(), onDone: onDone())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
     func testPrivatePropertyLowersDerivedAccess() {
         assertMacroExpansion(
             """

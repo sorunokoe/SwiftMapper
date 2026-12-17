@@ -16,7 +16,7 @@ enum MemberwiseInitializer {
                 for (property, type) in properties {
                     FunctionParameterSyntax(
                         firstName: property.name,
-                        type: type,
+                        type: type.escapingIfFunction,
                         defaultValue: property.defaultValue.map { InitializerClauseSyntax(value: $0) }
                     )
                 }
@@ -212,5 +212,29 @@ private extension MemberAccessExprSyntax {
         let name = declName.baseName
         guard name.tokenKind == .keyword(.`init`) || name.text.first?.isUppercase == false else { return nil }
         return base?.asTypeName
+    }
+}
+
+private extension TypeSyntax {
+    /// A closure stored in a property escapes, so its memberwise parameter is
+    /// `@escaping`, as in Swift's own memberwise initializer. Optional
+    /// closures already escape. A typealias for a function type can't be
+    /// recognized from syntax: write the initializer for those.
+    var escapingIfFunction: TypeSyntax {
+        guard isFunction else { return self }
+        let escaping = AttributeSyntax(attributeName: IdentifierTypeSyntax(name: "escaping"), trailingTrivia: .space)
+        if let attributed = self.as(AttributedTypeSyntax.self) {
+            return TypeSyntax(attributed.with(\.attributes, [.attribute(escaping)] + attributed.attributes))
+        }
+        return TypeSyntax(AttributedTypeSyntax(specifiers: [], attributes: [.attribute(escaping)], baseType: self))
+    }
+
+    var isFunction: Bool {
+        if `is`(FunctionTypeSyntax.self) { return true }
+        if let attributed = self.as(AttributedTypeSyntax.self) { return attributed.baseType.isFunction }
+        if let tuple = self.as(TupleTypeSyntax.self), tuple.elements.count == 1, let element = tuple.elements.first {
+            return element.type.isFunction
+        }
+        return false
     }
 }

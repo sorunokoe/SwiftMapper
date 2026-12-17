@@ -59,7 +59,10 @@ compile (the test suite has a 35-field call).
 | classes                        | `convenience init`                           |
 
 The derived memberwise initializer follows Swift's rules (initialized `let`s
-are skipped; `var`s keep their default; optional `var`s default to `nil`).
+are skipped; `var`s keep their default; optional `var`s default to `nil`;
+closure properties are `@escaping`). A closure type hidden behind a
+typealias can't be seen by a macro, so such types need a hand-written
+initializer.
 There is one deliberate difference: a `public` type gets a `public`
 initializer, because mapping into a type from another module is the usual
 case. A `private`/`fileprivate` stored property lowers it, as in Swift.
