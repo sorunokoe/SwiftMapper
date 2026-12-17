@@ -66,11 +66,12 @@ closure properties are `@escaping`; `private(set)` doesn't lower access). A clos
 typealias can't be seen by a macro, so such types need a hand-written
 initializer.
 
-Swift doesn't see any macro-generated initializer, derived or mapper,
-inside a `#Preview` body. The error reads "cannot be constructed because
-it has no accessible initializers". This happens whether the type is in
-the same file or not (reproduced on Swift 6.4). A function outside the
-macro works:
+Code inside a file-scope macro argument, such as a `#Preview` body, can't
+see any macro-generated initializer, derived or mapper. The error reads
+"cannot be constructed because it has no accessible initializers". This is
+by design: [SE-0389](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0389-attached-macros.md#visibility-of-names-used-and-introduced-by-macros)
+hides macro-generated names from macro arguments, so that expansion order
+can't change what a program means. A function outside the macro works:
 
 ```swift
 private func sampleAddress() -> Address { Address(street: "1 Main St", city: "Springfield") }

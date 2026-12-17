@@ -64,9 +64,10 @@ you (and makes it `public` on a `public` type). Default values carry over.
 Classes, actors, generics, `throws`, `async`, and `init?` all work.
 
 > [!NOTE]
-> Swift doesn't see macro-generated initializers inside a `#Preview` body
-> (reproduced on Swift 6.4). If previews build a value, keep a hand-written
-> initializer, or build the value in a function outside the `#Preview`.
+> Code inside a macro argument, such as a `#Preview` body, can't see
+> macro-generated initializers. That's by design ([SE-0389](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0389-attached-macros.md#visibility-of-names-used-and-introduced-by-macros)).
+> If previews build a value, keep a hand-written initializer, or build the
+> value in a function outside the `#Preview`.
 
 ## `Rule`
 
