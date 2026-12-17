@@ -38,7 +38,7 @@ enum MapperMessage: DiagnosticMessage {
         case .noFields:
             "@Mapper needs an initializer with at least one parameter"
         case let .missingTypeAnnotation(name):
-            "@Mapper needs an explicit type for '\(name)', or an initializer"
+            "@Mapper can't infer the type of '\(name)'; annotate it, or write an initializer"
         case .propertyWrapper:
             "@Mapper can't derive an initializer for property wrappers; write one and @Mapper will mirror it"
         }

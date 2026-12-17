@@ -64,6 +64,21 @@ There is one deliberate difference: a `public` type gets a `public`
 initializer, because mapping into a type from another module is the usual
 case. A `private`/`fileprivate` stored property lowers it, as in Swift.
 
+A macro sees syntax, not types, so an unannotated `var` needs its type
+spelled in its default value. Literals, `T(...)`, `T.init(...)`, `[T]()`,
+`[K: V]()`, `T.member` and `T.member(...)` all work. That covers what
+SwiftFormat's `--property-types inferred` writes:
+
+```swift
+var title = ""                    // String
+var mode = Mode.auto              // Mode
+var history = [Mode]()            // [Mode]
+var timeout: TimeInterval = Defaults.timeout   // annotate anything else
+```
+
+`T.member` is read as `T`. That holds for enum cases and `static let shared`,
+but not for a member of another type (`Defaults.timeout`). Annotate those.
+
 ### Generic target types
 
 When a generic type's parameters are inferred, a field that returns a rule
@@ -129,7 +144,7 @@ across module boundaries.
 | only one initializer can be marked `@MapperCanonical` | remove one |
 | doesn't support variadic / inout / opaque (`some`) parameters | use `[T]`, a return value, or a generic parameter |
 | needs an initializer with at least one parameter | — |
-| needs an explicit type for `x` | write `var x: Int = 0`, or an initializer |
+| can't infer the type of `x` | annotate it (`var x: Int = makeX()`), or write an initializer |
 | can't derive an initializer for property wrappers | write the initializer; `@Mapper` mirrors it |
 
 ## Migrating from 2.x

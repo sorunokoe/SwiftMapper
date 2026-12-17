@@ -110,7 +110,9 @@ struct StoredProperty {
         let accessLevel = variable.modifiers.accessLevel
         var sharedType: TypeSyntax?
         return variable.bindings.reversed().compactMap { binding -> StoredProperty? in
-            sharedType = binding.typeAnnotation?.type ?? (binding.initializer == nil ? sharedType : nil)
+            // `let a, b: Int` shares the annotation; `var a = 0, b: Int` doesn't.
+            sharedType = binding.typeAnnotation?.type
+                ?? (binding.initializer.map(\.value.inferredType) ?? sharedType)
             guard binding.isStored,
                   let identifier = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier,
                   // An initialized `let` can never be set by an initializer.
@@ -140,5 +142,75 @@ extension PatternBindingSyntax {
         case let .accessors(accessors):
             accessors.allSatisfy { [.willSet, .didSet].contains($0.accessorSpecifier.keyword) }
         }
+    }
+}
+
+extension ExprSyntax {
+    /// The type of a default value, for the shapes whose type is spelled out
+    /// in the expression: literals, `T(...)`, `T.init(...)`, `[T]()`,
+    /// `T.member` and `T.member(...)`. These are the forms SwiftFormat's
+    /// `propertyTypes` rule produces from `let x: T = .member`.
+    var inferredType: TypeSyntax? {
+        if `is`(StringLiteralExprSyntax.self) { return "String" }
+        if `is`(BooleanLiteralExprSyntax.self) { return "Bool" }
+        if let literal = numericLiteral { return literal }
+        if let call = self.as(FunctionCallExprSyntax.self) {
+            return call.calledExpression.typeOfCallee
+        }
+        if let member = self.as(MemberAccessExprSyntax.self) {
+            return member.staticMemberBase
+        }
+        return nil
+    }
+
+    private var numericLiteral: TypeSyntax? {
+        let operand = self.as(PrefixOperatorExprSyntax.self).flatMap { prefix in
+            prefix.operator.text == "-" ? prefix.expression : nil
+        } ?? self
+        if operand.is(IntegerLiteralExprSyntax.self) { return "Int" }
+        if operand.is(FloatLiteralExprSyntax.self) { return "Double" }
+        return nil
+    }
+
+    /// `T` in `T(...)`, `T.init(...)`, `T.member(...)`.
+    private var typeOfCallee: TypeSyntax? {
+        if let member = self.as(MemberAccessExprSyntax.self) {
+            return member.staticMemberBase
+        }
+        return asTypeName
+    }
+
+    /// The expression read as a type name: `Name`, `Outer.Inner`,
+    /// `Name<Arg>`, `[Element]`, `[Key: Value]`. Types are capitalized;
+    /// anything else (`makeName()`, `value.copy()`) isn't inferred.
+    var asTypeName: TypeSyntax? {
+        if let reference = self.as(DeclReferenceExprSyntax.self) {
+            return reference.baseName.text.first?.isUppercase == true ? TypeSyntax(IdentifierTypeSyntax(name: reference.baseName.trimmed)) : nil
+        }
+        if let member = self.as(MemberAccessExprSyntax.self), member.declName.baseName.text.first?.isUppercase == true {
+            return member.base?.asTypeName.map { _ in TypeSyntax("\(raw: trimmedDescription)") }
+        }
+        if let generic = self.as(GenericSpecializationExprSyntax.self) {
+            return generic.expression.asTypeName.map { _ in TypeSyntax("\(raw: trimmedDescription)") }
+        }
+        if let array = self.as(ArrayExprSyntax.self), array.elements.count == 1,
+           array.elements.first?.expression.asTypeName != nil {
+            return TypeSyntax("\(raw: trimmedDescription)")
+        }
+        if let dictionary = self.as(DictionaryExprSyntax.self),
+           case let .elements(elements) = dictionary.content, elements.count == 1,
+           let element = elements.first, element.key.asTypeName != nil, element.value.asTypeName != nil {
+            return TypeSyntax("\(raw: trimmedDescription)")
+        }
+        return nil
+    }
+}
+
+private extension MemberAccessExprSyntax {
+    /// `T` in `T.member` / `T.init`, when `T` reads as a type.
+    var staticMemberBase: TypeSyntax? {
+        let name = declName.baseName
+        guard name.tokenKind == .keyword(.`init`) || name.text.first?.isUppercase == false else { return nil }
+        return base?.asTypeName
     }
 }

@@ -57,6 +57,97 @@ final class MapperMacroExpansionTests: XCTestCase {
         )
     }
 
+    func testInfersTypesSpelledInDefaultValues() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            struct Card {
+                let title: String
+                var subtitle = ""
+                var count = 0, offset = -1.5
+                var isOn = false
+                var state = State.loading
+                var tint = Color.Named.accent
+                var tags = [String]()
+                var scores = [String: Int]()
+                var date = Date(timeIntervalSince1970: 0)
+                var box = Box<Int>.init()
+                var tag = Tag.named("x")
+            }
+            """,
+            expandedSource: """
+            struct Card {
+                let title: String
+                var subtitle = ""
+                var count = 0, offset = -1.5
+                var isOn = false
+                var state = State.loading
+                var tint = Color.Named.accent
+                var tags = [String]()
+                var scores = [String: Int]()
+                var date = Date(timeIntervalSince1970: 0)
+                var box = Box<Int>.init()
+                var tag = Tag.named("x")
+
+                init(title: String, subtitle: String = "", count: Int = 0, offset: Double = -1.5, isOn: Bool = false, state: State = State.loading, tint: Color.Named = Color.Named.accent, tags: [String] = [String](), scores: [String: Int] = [String: Int](), date: Date = Date(timeIntervalSince1970: 0), box: Box<Int> = Box<Int>.init(), tag: Tag = Tag.named("x")) {
+                    self.title = title
+                    self.subtitle = subtitle
+                    self.count = count
+                    self.offset = offset
+                    self.isOn = isOn
+                    self.state = state
+                    self.tint = tint
+                    self.tags = tags
+                    self.scores = scores
+                    self.date = date
+                    self.box = box
+                    self.tag = tag
+                }
+
+                init(
+                    @SwiftMapper.RuleBuilder<String> title: () -> String,
+                    @SwiftMapper.RuleBuilder<String> subtitle: () -> String = {
+                        ""
+                    },
+                    @SwiftMapper.RuleBuilder<Int> count: () -> Int = {
+                        0
+                    },
+                    @SwiftMapper.RuleBuilder<Double> offset: () -> Double = {
+                        -1.5
+                    },
+                    @SwiftMapper.RuleBuilder<Bool> isOn: () -> Bool = {
+                        false
+                    },
+                    @SwiftMapper.RuleBuilder<State> state: () -> State = {
+                        State.loading
+                    },
+                    @SwiftMapper.RuleBuilder<Color.Named> tint: () -> Color.Named = {
+                        Color.Named.accent
+                    },
+                    @SwiftMapper.RuleBuilder<[String]> tags: () -> [String] = {
+                        [String]()
+                    },
+                    @SwiftMapper.RuleBuilder<[String: Int]> scores: () -> [String: Int] = {
+                        [String: Int]()
+                    },
+                    @SwiftMapper.RuleBuilder<Date> date: () -> Date = {
+                        Date(timeIntervalSince1970: 0)
+                    },
+                    @SwiftMapper.RuleBuilder<Box<Int>> box: () -> Box<Int> = {
+                        Box<Int>.init()
+                    },
+                    @SwiftMapper.RuleBuilder<Tag> tag: () -> Tag = {
+                        Tag.named("x")
+                    }
+                ) {
+                    self.init(title: title(), subtitle: subtitle(), count: count(), offset: offset(), isOn: isOn(), state: state(), tint: tint(), tags: tags(), scores: scores(), date: date(), box: box(), tag: tag())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
     func testPrivatePropertyLowersDerivedAccess() {
         assertMacroExpansion(
             """
@@ -482,13 +573,13 @@ final class MapperMacroExpansionTests: XCTestCase {
             """
             @Mapper
             struct S {
-                var count = 0
+                var count = makeCount()
                 @Clamped var level: Int
             }
             """,
             expandedSource: """
             struct S {
-                var count = 0
+                var count = makeCount()
                 @Clamped var level: Int
             }
             """,
@@ -497,7 +588,10 @@ final class MapperMacroExpansionTests: XCTestCase {
                     message: "@Mapper can't derive an initializer for property wrappers; write one and @Mapper will mirror it",
                     line: 4, column: 5
                 ),
-                DiagnosticSpec(message: "@Mapper needs an explicit type for 'count', or an initializer", line: 3, column: 9),
+                DiagnosticSpec(
+                    message: "@Mapper can't infer the type of 'count'; annotate it, or write an initializer",
+                    line: 3, column: 9
+                ),
             ],
             macros: macros
         )

@@ -30,6 +30,18 @@ public struct PublicModel: Equatable {
     public var tags: [String] = []
 }
 
+/// Unannotated defaults, as SwiftFormat's `propertyTypes` rule writes them.
+@Mapper
+private struct Settings: Equatable {
+    enum Mode: Equatable { case auto, manual(Int) }
+
+    let owner: String
+    var label = ""
+    var volume = 0.5
+    var mode = Mode.auto
+    var history = [Mode]()
+}
+
 @Mapper
 private struct Profile: Equatable {
     let id: UUID
@@ -191,6 +203,12 @@ struct MapperIntegrationTests {
     func publicMemberwise() {
         #expect(PublicModel(name: { "x" }) == PublicModel(name: "x", tags: []))
         #expect(PublicModel(name: { "x" }, tags: { ["a"] }).tags == ["a"])
+    }
+
+    @Test("Types spelled in unannotated defaults are inferred")
+    func inferredTypes() {
+        #expect(Settings(owner: { "a" }) == Settings(owner: "a", label: "", volume: 0.5, mode: .auto, history: []))
+        #expect(Settings(owner: { "a" }, mode: { .manual(2) }).mode == .manual(2))
     }
 
     @Test("Defaults on the canonical initializer carry over")
