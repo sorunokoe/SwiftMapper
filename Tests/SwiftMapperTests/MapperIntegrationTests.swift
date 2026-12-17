@@ -230,8 +230,7 @@ struct MapperIntegrationTests {
 
     @Test("#line defaults record the caller")
     func callerLocation() {
-        let (located, line) = (Located(value: { 1 }), UInt(#line))
-        #expect(located.line == line)
+        #expect(Located(value: { 1 }).line == UInt(#line))
     }
 
     @Test("Types spelled in unannotated defaults are inferred")
