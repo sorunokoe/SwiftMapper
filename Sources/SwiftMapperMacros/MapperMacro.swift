@@ -145,8 +145,10 @@ extension TokenSyntax {
 }
 
 extension DeclModifierListSyntax {
+    /// `public` in `public private(set) var`: a setter restriction isn't the
+    /// declaration's access level.
     var accessLevel: Keyword? {
-        lazy.compactMap(\.name.keyword).first(where: \.isAccessLevel)
+        lazy.filter { $0.detail == nil }.compactMap(\.name.keyword).first(where: \.isAccessLevel)
     }
 }
 

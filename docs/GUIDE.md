@@ -52,15 +52,17 @@ compile (the test suite has a 35-field call).
 | attributes (`@MainActor`, …)   | same, minus `@MapperCanonical` and `@objc`   |
 | generic parameters, `where`    | same                                         |
 | `async`, `throws`, `throws(E)` | same; field closures may throw if it throws  |
+| `rethrows`                     | `throws` (closure types can't `rethrow`)     |
 | `init?` / `init!`              | same                                         |
 | default values                 | `= { default }`, unless *every* field has one, since then `T()` would match both initializers |
+| `line: UInt = #line` (`#fileID`, …) | a plain parameter with the same default, so it records the caller |
 | `_ value: T`                   | `_ value: () -> T`                           |
 | `consuming`, `@escaping`, …    | dropped from the field type                  |
 | classes                        | `convenience init`                           |
 
 The derived memberwise initializer follows Swift's rules (initialized `let`s
 are skipped; `var`s keep their default; optional `var`s default to `nil`;
-closure properties are `@escaping`). A closure type hidden behind a
+closure properties are `@escaping`; `private(set)` doesn't lower access). A closure type hidden behind a
 typealias can't be seen by a macro, so such types need a hand-written
 initializer.
 

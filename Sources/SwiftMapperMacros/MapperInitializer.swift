@@ -15,12 +15,14 @@ import SwiftSyntaxBuilder
 ///
 /// Field closures throw only when the mirrored initializer throws: a
 /// `rethrows` initializer would count every defaulted closure as throwing.
+/// A field defaulted to `#line`, `#fileID`, … stays a plain parameter with
+/// the same default, so it still records the caller's location.
 enum MapperInitializer {
     static func make(mirroring canonical: InitializerDeclSyntax, kind: TargetKind) throws -> InitializerDeclSyntax {
         let fields = try Field.all(in: canonical)
-        let effects = canonical.signature.effectSpecifiers
+        let effects = canonical.signature.effectSpecifiers?.rethrowsAsThrows
         // If every field had a default, `T()` would match both initializers.
-        let keepsDefaults = fields.contains { $0.defaultValue == nil }
+        let keepsDefaults = fields.contains { !$0.forwardsDefault && $0.defaultValue == nil }
 
         var modifiers = canonical.modifiers.filter { modifier in
             modifier.name.keyword.map { $0.isAccessLevel || $0 == .nonisolated } ?? false
@@ -56,6 +58,16 @@ enum MapperInitializer {
         throwsClause: ThrowsClauseSyntax?,
         keepsDefault: Bool
     ) -> FunctionParameterSyntax {
+        let secondName = field.label.text == field.name.text ? nil : field.name
+        if field.forwardsDefault {
+            return FunctionParameterSyntax(
+                leadingTrivia: .newline,
+                firstName: field.label,
+                secondName: secondName,
+                type: field.type,
+                defaultValue: field.defaultValue.map { InitializerClauseSyntax(value: $0) }
+            )
+        }
         let builder = AttributeSyntax(
             attributeName: MemberTypeSyntax(
                 baseType: IdentifierTypeSyntax(name: "SwiftMapper"),
@@ -72,7 +84,7 @@ enum MapperInitializer {
             leadingTrivia: .newline,
             attributes: [.attribute(builder)],
             firstName: field.label,
-            secondName: field.label.text == field.name.text ? nil : field.name,
+            secondName: secondName,
             type: FunctionTypeSyntax(
                 parameters: [],
                 effectSpecifiers: throwsClause.map { TypeEffectSpecifiersSyntax(throwsClause: $0.trimmed) },
@@ -91,10 +103,11 @@ enum MapperInitializer {
         var call = ExprSyntax(FunctionCallExprSyntax(callee: selfInit) {
             for field in fields {
                 let isLabeled = field.label.tokenKind != .wildcard
+                let reference = DeclReferenceExprSyntax(baseName: field.name)
                 LabeledExprSyntax(
                     label: isLabeled ? field.label : nil,
                     colon: isLabeled ? .colonToken() : nil,
-                    expression: FunctionCallExprSyntax(callee: DeclReferenceExprSyntax(baseName: field.name))
+                    expression: field.forwardsDefault ? ExprSyntax(reference) : ExprSyntax(FunctionCallExprSyntax(callee: reference))
                 )
             }
         })
@@ -111,23 +124,35 @@ struct Field {
     let type: TypeSyntax
     let defaultValue: ExprSyntax?
 
+    /// Defaulted to `#line`, `#fileID`, …: forwarded as is, because inside a
+    /// closure the literal would describe the generated code, not the caller.
+    var forwardsDefault: Bool {
+        guard let name = defaultValue?.as(MacroExpansionExprSyntax.self)?.macroName.text else { return false }
+        return ["line", "column", "file", "fileID", "filePath", "function", "dsohandle"].contains(name)
+    }
+
     static func all(in initializer: InitializerDeclSyntax) throws -> [Field] {
         var diagnostics: [Diagnostic] = []
+        let takenNames = Set(initializer.parameters.map { ($0.secondName ?? $0.firstName).text })
         let result = initializer.parameters.enumerated().compactMap { index, parameter -> Field? in
             if let unsupported = parameter.unsupportedKind {
                 diagnostics.append(Diagnostic(node: parameter, message: MapperMessage.unsupportedParameter(unsupported)))
                 return nil
             }
             let internalName = parameter.secondName ?? parameter.firstName
+            var fallbackName = "field\(index)"
+            while takenNames.contains(fallbackName) {
+                fallbackName = "_" + fallbackName
+            }
             return Field(
                 label: parameter.firstName.trimmed,
-                name: internalName.tokenKind == .wildcard ? .identifier("field\(index)") : internalName.trimmed,
+                name: internalName.tokenKind == .wildcard ? .identifier(fallbackName) : internalName.trimmed,
                 type: parameter.type.asValueType,
                 defaultValue: parameter.defaultValue?.value.trimmed
             )
         }
         guard diagnostics.isEmpty else { throw MapperError(diagnostics) }
-        guard !result.isEmpty else { throw MapperError(.noFields, at: initializer) }
+        guard result.contains(where: { !$0.forwardsDefault }) else { throw MapperError(.noFields, at: initializer) }
         return result
     }
 }
@@ -158,5 +183,14 @@ private extension TypeSyntax {
         let attributes = attributed.attributes.filter { !["escaping", "autoclosure"].contains($0.attributeName) }
         guard !attributes.isEmpty else { return attributed.baseType.trimmed }
         return TypeSyntax(attributed.with(\.specifiers, []).with(\.attributes, attributes)).trimmed
+    }
+}
+
+private extension FunctionEffectSpecifiersSyntax {
+    /// `rethrows` belongs to declarations, not closure types: the generated
+    /// initializer and its fields `throw` instead.
+    var rethrowsAsThrows: FunctionEffectSpecifiersSyntax {
+        guard let clause = throwsClause, clause.throwsSpecifier.tokenKind == .keyword(.rethrows) else { return self }
+        return with(\.throwsClause, clause.with(\.throwsSpecifier, .keyword(.throws, trailingTrivia: clause.throwsSpecifier.trailingTrivia)))
     }
 }

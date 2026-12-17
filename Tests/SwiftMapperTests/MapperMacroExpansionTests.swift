@@ -185,6 +185,65 @@ final class MapperMacroExpansionTests: XCTestCase {
         )
     }
 
+    func testSetterRestrictionDoesNotLowerAccess() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            public struct Counter {
+                public private(set) var value: Int
+                private(set) var step: Int
+            }
+            """,
+            expandedSource: """
+            public struct Counter {
+                public private(set) var value: Int
+                private(set) var step: Int
+
+                public init(value: Int, step: Int) {
+                    self.value = value
+                    self.step = step
+                }
+
+                public init(
+                    @SwiftMapper.RuleBuilder<Int> value: () -> Int,
+                    @SwiftMapper.RuleBuilder<Int> step: () -> Int
+                ) {
+                    self.init(value: value(), step: step())
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testEdgeParameters() {
+        assertMacroExpansion(
+            """
+            @Mapper
+            struct Probe {
+                init(unused _: Int, field0: Int, make: () throws -> Int, line: UInt = #line) rethrows {
+                }
+            }
+            """,
+            expandedSource: """
+            struct Probe {
+                init(unused _: Int, field0: Int, make: () throws -> Int, line: UInt = #line) rethrows {
+                }
+
+                init(
+                    @SwiftMapper.RuleBuilder<Int> unused _field0: () throws -> Int,
+                    @SwiftMapper.RuleBuilder<Int> field0: () throws -> Int,
+                    @SwiftMapper.RuleBuilder<() throws -> Int> make: () throws -> () throws -> Int,
+                    line: UInt = #line
+                ) throws {
+                    try self.init(unused: _field0(), field0: field0(), make: make(), line: line)
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
     func testPrivatePropertyLowersDerivedAccess() {
         assertMacroExpansion(
             """

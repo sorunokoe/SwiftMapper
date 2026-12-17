@@ -30,6 +30,28 @@ public struct PublicModel: Equatable {
     public var tags: [String] = []
 }
 
+/// `rethrows` becomes `throws`; a wildcard can't reuse a real name.
+@Mapper
+private struct Computed {
+    let value: Int
+
+    init(unused _: Int, field0: Int, make: () throws -> Int) rethrows {
+        value = try make() + field0
+    }
+}
+
+/// `#line` stays the caller's line.
+@Mapper
+private struct Located {
+    let value: Int
+    let line: UInt
+
+    init(value: Int, line: UInt = #line) {
+        self.value = value
+        self.line = line
+    }
+}
+
 /// Unannotated defaults, as SwiftFormat's `propertyTypes` rule writes them.
 @Mapper
 private struct Settings: Equatable {
@@ -199,6 +221,17 @@ struct MapperIntegrationTests {
     func publicMemberwise() {
         #expect(PublicModel(name: { "x" }) == PublicModel(name: "x", tags: []))
         #expect(PublicModel(name: { "x" }, tags: { ["a"] }).tags == ["a"])
+    }
+
+    @Test("rethrows initializers and wildcard names")
+    func rethrowsAndWildcards() throws {
+        #expect(try Computed(unused: { 0 }, field0: { 1 }, make: { { 41 } }).value == 42)
+    }
+
+    @Test("#line defaults record the caller")
+    func callerLocation() {
+        let located = Located(value: { 1 }); let line: UInt = #line
+        #expect(located.line == line)
     }
 
     @Test("Types spelled in unannotated defaults are inferred")

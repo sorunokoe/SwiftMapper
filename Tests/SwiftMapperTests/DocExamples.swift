@@ -4,7 +4,7 @@ import SwiftMapper
 
 private enum FavoriteState { case loading }
 private struct Tag { let name: String }
-private struct DomainLocation { let name: String; let distance: Measurement<UnitLength>?; let types: [String] }
+private struct DomainLocation { let name: String; let distance: Double?; let types: [String] }
 
 @Mapper
 private struct LocationCard {
@@ -15,9 +15,9 @@ private struct LocationCard {
 }
 
 private struct DistanceRule: Rule {
-    let input: Measurement<UnitLength>?
+    let input: Double?
     var body: String? {
-        if let input { input.formatted(.measurement(width: .abbreviated)) } else { nil }
+        if let input { "\(Int(input)) m" }    // no `else`: nil
     }
 }
 

@@ -72,10 +72,10 @@ Classes, actors, generics, `throws`, `async`, and `init?` all work.
 
 ```swift
 struct DistanceRule: Rule {
-    let input: Measurement<UnitLength>?
+    let input: Double?
 
     var body: String? {
-        if let input { input.formatted(.measurement(width: .abbreviated)) } else { nil }
+        if let input { "\(Int(input)) m" }    // no `else`: nil
     }
 }
 ```
