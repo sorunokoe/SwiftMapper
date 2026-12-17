@@ -63,7 +63,7 @@ public enum RuleBuilder<Output> {
     /// `if` without `else` in an optional: `nil` when the condition fails.
     @inlinable
     public static func buildOptional<Wrapped>(_ component: Output?) -> Output where Output == Wrapped? {
-        component ?? nil
+        component.flatMap(\.self)
     }
 }
 
