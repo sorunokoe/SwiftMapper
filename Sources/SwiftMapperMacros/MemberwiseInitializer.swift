@@ -1,0 +1,144 @@
+import SwiftDiagnostics
+import SwiftSyntax
+import SwiftSyntaxBuilder
+
+/// The memberwise initializer Swift would synthesize, spelled out so that
+/// `@Mapper` can mirror it: a struct gets no implicit memberwise init once
+/// the macro adds one of its own.
+enum MemberwiseInitializer {
+    static func make(for declaration: some DeclGroupSyntax) throws -> InitializerDeclSyntax {
+        let properties = try typedProperties(of: declaration)
+        let access = accessLevel(of: declaration, properties: properties.map(\.property))
+
+        return InitializerDeclSyntax(
+            modifiers: DeclModifierListSyntax(access.map { [DeclModifierSyntax(name: .keyword($0))] } ?? []),
+            signature: FunctionSignatureSyntax(parameterClause: FunctionParameterClauseSyntax {
+                for (property, type) in properties {
+                    FunctionParameterSyntax(
+                        firstName: property.name,
+                        type: type,
+                        defaultValue: property.defaultValue.map { InitializerClauseSyntax(value: $0) }
+                    )
+                }
+            }),
+            body: CodeBlockSyntax {
+                for (property, _) in properties {
+                    InfixOperatorExprSyntax(
+                        leftOperand: MemberAccessExprSyntax(
+                            base: DeclReferenceExprSyntax(baseName: .keyword(.self)),
+                            name: property.name
+                        ),
+                        operator: AssignmentExprSyntax(),
+                        rightOperand: DeclReferenceExprSyntax(baseName: property.name)
+                    )
+                }
+            }
+        )
+    }
+
+    /// Every stored property with its type, or the reasons one can't be derived.
+    private static func typedProperties(
+        of declaration: some DeclGroupSyntax
+    ) throws -> [(property: StoredProperty, type: TypeSyntax)] {
+        var diagnostics = propertyWrapperDiagnostics(in: declaration)
+        let properties = StoredProperty.all(in: declaration).compactMap { property -> (StoredProperty, TypeSyntax)? in
+            guard let type = property.type else {
+                diagnostics.append(Diagnostic(
+                    node: property.node,
+                    message: MapperMessage.missingTypeAnnotation(property.name.text)
+                ))
+                return nil
+            }
+            return (property, type)
+        }
+        guard diagnostics.isEmpty else { throw MapperError(diagnostics) }
+        return properties
+    }
+
+    /// Attributes on stored properties that aren't property wrappers.
+    private static let nonWrapperAttributes: Set = [
+        "available", "objc", "nonobjc", "MainActor", "usableFromInline", "preconcurrency",
+    ]
+
+    private static func propertyWrapperDiagnostics(in declaration: some DeclGroupSyntax) -> [Diagnostic] {
+        declaration.memberBlock.members.flatMap { member -> [Diagnostic] in
+            guard let variable = member.decl.as(VariableDeclSyntax.self),
+                  !variable.modifiers.contains(where: { [.static, .class].contains($0.name.keyword) }),
+                  variable.bindings.contains(where: \.isStored)
+            else { return [] }
+            return variable.attributes
+                .filter { !nonWrapperAttributes.contains($0.attributeName ?? "") }
+                .map { Diagnostic(node: $0, message: MapperMessage.propertyWrapper) }
+        }
+    }
+
+    /// Same access as Swift's memberwise init would have, except that a
+    /// `public` type gets a `public` initializer: mapping into a type from
+    /// another module is the common case.
+    private static func accessLevel(of declaration: some DeclGroupSyntax, properties: [StoredProperty]) -> Keyword? {
+        let propertyAccess = Set(properties.compactMap(\.access))
+        if propertyAccess.contains(.private) { return .private }
+        if propertyAccess.contains(.fileprivate) { return .fileprivate }
+        switch declaration.modifiers.accessLevel {
+        case .open, .public: return .public
+        case .package: return .package
+        default: return nil
+        }
+    }
+}
+
+struct StoredProperty {
+    let name: TokenSyntax
+    let type: TypeSyntax?
+    let defaultValue: ExprSyntax?
+    let access: Keyword?
+    let node: PatternBindingSyntax
+
+    /// Stored instance properties, in declaration order, the way Swift's
+    /// memberwise initializer sees them. `let a, b: Int` shares one type.
+    static func all(in declaration: some DeclGroupSyntax) -> [StoredProperty] {
+        declaration.memberBlock.members.flatMap { member -> [StoredProperty] in
+            guard let variable = member.decl.as(VariableDeclSyntax.self),
+                  !variable.modifiers.contains(where: { [.static, .class, .lazy].contains($0.name.keyword) })
+            else { return [] }
+            return properties(in: variable)
+        }
+    }
+
+    private static func properties(in variable: VariableDeclSyntax) -> [StoredProperty] {
+        let isLet = variable.bindingSpecifier.tokenKind == .keyword(.let)
+        let accessLevel = variable.modifiers.accessLevel
+        var sharedType: TypeSyntax?
+        return variable.bindings.reversed().compactMap { binding -> StoredProperty? in
+            sharedType = binding.typeAnnotation?.type ?? (binding.initializer == nil ? sharedType : nil)
+            guard binding.isStored,
+                  let identifier = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier,
+                  // An initialized `let` can never be set by an initializer.
+                  !(isLet && binding.initializer != nil)
+            else { return nil }
+
+            // Like Swift's memberwise init, an optional `var` defaults to `nil`.
+            let implicitNil = !isLet && sharedType?.isOptional == true
+            return StoredProperty(
+                name: identifier.trimmed,
+                type: sharedType?.trimmed,
+                defaultValue: binding.initializer?.value.trimmed ?? (implicitNil ? ExprSyntax(NilLiteralExprSyntax()) : nil),
+                access: accessLevel,
+                node: binding
+            )
+        }
+        .reversed()
+    }
+}
+
+extension PatternBindingSyntax {
+    /// No accessors, or only observers (`willSet`/`didSet`).
+    var isStored: Bool {
+        switch accessorBlock?.accessors {
+        case nil: true
+        case .getter: false
+        case let .accessors(accessors):
+            accessors.allSatisfy { [.willSet, .didSet].contains($0.accessorSpecifier.keyword) }
+        }
+    }
+}
