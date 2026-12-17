@@ -57,6 +57,11 @@ If the struct has no initializer, `@Mapper` writes the memberwise one for
 you (and makes it `public` on a `public` type). Default values carry over.
 Classes, actors, generics, `throws`, `async`, and `init?` all work.
 
+> [!NOTE]
+> Swift doesn't see macro-generated initializers inside a `#Preview` body
+> (reproduced on Swift 6.4). If previews build a value, keep a hand-written
+> initializer, or build the value in a function outside the `#Preview`.
+
 ## `Rule`
 
 ```swift

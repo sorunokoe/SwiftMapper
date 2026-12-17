@@ -63,6 +63,21 @@ are skipped; `var`s keep their default; optional `var`s default to `nil`;
 closure properties are `@escaping`). A closure type hidden behind a
 typealias can't be seen by a macro, so such types need a hand-written
 initializer.
+
+Swift doesn't see any macro-generated initializer, derived or mapper,
+inside a `#Preview` body. The error reads "cannot be constructed because
+it has no accessible initializers". This happens whether the type is in
+the same file or not (reproduced on Swift 6.4). A function outside the
+macro works:
+
+```swift
+private func sampleHeader() -> HoleHeader { HoleHeader(name: "Hole 1", par: "Par 4") }
+
+#Preview { HoleHeaderView(header: sampleHeader()) }
+```
+
+Types that previews construct directly should keep their hand-written
+initializer.
 There is one deliberate difference: a `public` type gets a `public`
 initializer, because mapping into a type from another module is the usual
 case. A `private`/`fileprivate` stored property lowers it, as in Swift.
